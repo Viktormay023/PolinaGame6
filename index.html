@@ -1,0 +1,413 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<title>Полина Бежит!</title>
+
+<style>
+html, body {
+    margin: 0;
+    padding: 0;
+    height: 100%;
+    overflow: hidden;
+    font-family: Arial;
+}
+
+#game {
+    position: relative;
+    width: 100vw;
+    height: 100dvh;
+    overflow: hidden;
+    background: url('back.png') no-repeat center/cover;
+}
+
+/* 🌥 ОБЛАКА */
+.cloud {
+    position: absolute;
+    top: 5vh;
+    width: 35vw;
+    height: 18vw;
+    background: url('cloud.png') no-repeat center/contain;
+    z-index: 1;
+}
+
+/* 🦒 ЖИРАФЫ (ФОН) */
+.giraffe {
+    position: absolute;
+    width: 15vw;
+    height: 15vw;
+    background-size: contain;
+    background-repeat: no-repeat;
+    z-index: 2; /* ВАЖНО: ниже игрока и предметов */
+}
+
+/* 🛣 ДОРОГА */
+#ground {
+    position: absolute;
+    bottom: 0;
+    width: 100%;
+    height: 18vh;
+    background: #2f2f2f;
+    z-index: 3;
+}
+
+#ground::after {
+    content: "";
+    position: absolute;
+    top: 50%;
+    width: 200%;
+    height: 6px;
+    background: repeating-linear-gradient(to right, white 0 40px, transparent 40px 80px);
+    animation: roadMove 1s linear infinite;
+}
+
+@keyframes roadMove {
+    from { transform: translateX(0); }
+    to { transform: translateX(-80px); }
+}
+
+/* 👩 Полина */
+#polina {
+    width: 30vw;
+    height: 30vw;
+    position: absolute;
+    bottom: 18vh;
+    left: 5vw;
+    background: url('POLINA.png') no-repeat center/cover;
+    z-index: 6;
+}
+
+/* 🔥 Прыжок */
+.jump {
+    animation: jumpAnim 1.2s ease-out forwards;
+}
+
+@keyframes jumpAnim {
+    0% { bottom: 18vh; }
+    50% { bottom: 60vh; }
+    100% { bottom: 18vh; }
+}
+
+/* 🎯 Предметы */
+.item {
+    position: absolute;
+    width: 16vw;
+    height: 16vw;
+    background-size: contain;
+    background-repeat: no-repeat;
+    z-index: 7;
+}
+
+/* UI */
+#score, #lives {
+    position: absolute;
+    top: 2vh;
+    font-size: 7vw;
+    color: rgb(0, 0, 0);
+    z-index: 10;
+}
+#score { left: 3vw; }
+#lives { right: 3vw; }
+
+/* ⏸ Пауза */
+#pauseBtn {
+    position: absolute;
+    top: 2vh;
+    left: 50%;
+    font-size: 6vw;
+    z-index: 15;
+}
+
+/* Победа */
+#winText {
+    position: absolute;
+    top: 10vh;
+    width: 100%;
+    text-align: center;
+    font-size: 7vw;
+    color: rgb(0, 0, 0);
+    z-index: 20;
+    display: none;
+}
+
+/* Старт */
+#startButton {
+    position: absolute;
+    top: 40%;
+    left: 50%;
+    transform: translateX(-50%);
+    padding: 5vw 12vw;
+    font-size: 7vw;
+    z-index: 20;
+}
+
+/* Конец */
+#endScreen {
+    position: absolute;
+    width: 100%;
+    height: 100%;
+    display: none;
+    justify-content: center;
+    align-items: center;
+    flex-direction: column;
+    background: rgba(0,0,0,0.7);
+    color: white;
+    font-size: 15vw;
+    z-index: 30;
+}
+</style>
+</head>
+
+<body>
+
+<div id="game">
+    <div id="ground"></div>
+    <div id="polina"></div>
+
+    <div id="score">0</div>
+    <div id="lives">❤️ 3</div>
+
+    <button id="pauseBtn">⏸</button>
+
+    <div id="winText">Ура! Я покушала, теперь надо полежать! 🎉</div>
+
+    <button id="startButton">Старт</button>
+
+    <div id="endScreen">
+        <div id="endText"></div>
+        <button onclick="location.reload()">Попробовать еще раз</button>
+    </div>
+</div>
+
+<audio id="jumpSound" src="jump.mp3"></audio>
+<audio id="eatSound" src="eat.mp3"></audio>
+<audio id="trapSound" src="trap.mp3"></audio>
+<audio id="loseSound" src="lose.mp3"></audio>
+<audio id="winSound" src="win.mp3"></audio>
+<audio id="music" src="music.mp3" loop></audio>
+
+<script>
+const polina = document.getElementById('polina');
+const game = document.getElementById('game');
+const scoreEl = document.getElementById('score');
+const livesEl = document.getElementById('lives');
+const startButton = document.getElementById('startButton');
+const endScreen = document.getElementById('endScreen');
+const endText = document.getElementById('endText');
+const winText = document.getElementById('winText');
+const pauseBtn = document.getElementById('pauseBtn');
+
+const jumpSound = document.getElementById("jumpSound");
+const eatSound = document.getElementById("eatSound");
+const trapSound = document.getElementById("trapSound");
+const loseSound = document.getElementById("loseSound");
+const winSound = document.getElementById("winSound");
+const music = document.getElementById("music");
+
+let isJumping = false;
+let score = 0;
+let lives = 3;
+let items = [];
+let gameOver = false;
+let paused = false;
+
+/* 🔊 РАЗБЛОКИРОВКА ВСЕХ ЗВУКОВ */
+let soundUnlocked = false;
+
+document.addEventListener("touchstart", unlockSound, { once: true });
+document.addEventListener("click", unlockSound, { once: true });
+
+function unlockSound(){
+    const sounds = [jumpSound, eatSound, trapSound, loseSound, winSound];
+
+    sounds.forEach(s => {
+        s.play().then(()=>{
+            s.pause();
+            s.currentTime = 0;
+        }).catch(()=>{});
+    });
+
+    soundUnlocked = true;
+}
+
+/* старт */
+startButton.onclick = () => {
+    startButton.style.display = "none";
+    music.play().catch(()=>{});
+    spawnItem();
+    spawnGiraffe();
+    moveItems();
+};
+
+/* пауза */
+pauseBtn.onclick = () => {
+    paused = !paused;
+    pauseBtn.textContent = paused ? "▶" : "⏸";
+
+    if(paused){
+        music.pause();
+    } else {
+        music.play();
+        moveItems();
+    }
+};
+
+/* прыжок */
+function jump(){
+    if(isJumping || gameOver || paused) return;
+
+    if(soundUnlocked){
+        jumpSound.currentTime = 0;
+        jumpSound.play();
+    }
+
+    isJumping = true;
+    polina.classList.add("jump");
+
+    setTimeout(()=>{
+        polina.classList.remove("jump");
+        isJumping = false;
+    },1200);
+}
+document.addEventListener("click", jump);
+
+/* СПАВН */
+function spawnItem(){
+    if(gameOver) return;
+
+    const item = document.createElement("div");
+    item.classList.add("item");
+
+    if(Math.random() < 0.65){
+        item.dataset.type = "food";
+        item.style.backgroundImage = "url('milka.png')";
+        item.dataset.speed = 11;
+    } else {
+        item.dataset.type = "trap";
+        item.style.backgroundImage = "url('docc.png')";
+        item.dataset.speed = 11;
+    }
+
+    item.style.bottom = "18vh";
+    item.style.left = window.innerWidth + "px";
+
+    game.appendChild(item);
+    items.push(item);
+
+    setTimeout(spawnItem, 1800);
+}
+
+/* ЖИРАФЫ */
+function spawnGiraffe(){
+    const g = document.createElement("div");
+    g.classList.add("giraffe");
+    g.style.backgroundImage = "url('giraffe.png')";
+    g.style.bottom = (30 + Math.random()*17) + "vh";
+    g.style.left = window.innerWidth + "px";
+
+    game.appendChild(g);
+
+    let move = setInterval(()=>{
+        let left = parseFloat(g.style.left);
+        left -= 1.2;
+        g.style.left = left + "px";
+
+        if(left < -120){
+            g.remove();
+            clearInterval(move);
+        }
+    },30);
+
+    setTimeout(spawnGiraffe, 5000);
+}
+
+/* ДВИЖЕНИЕ */
+function moveItems(){
+    if(gameOver || paused) return;
+
+    items.forEach((item,index)=>{
+        let left = parseFloat(item.style.left);
+        left -= parseFloat(item.dataset.speed);
+        item.style.left = left + "px";
+
+        const p = polina.getBoundingClientRect();
+        const i = item.getBoundingClientRect();
+
+        if(p.left < i.right && p.right > i.left &&
+           p.bottom > i.top && p.top < i.bottom){
+
+            if(item.dataset.type === "food"){
+                score++;
+                scoreEl.textContent = score;
+
+                if(soundUnlocked){
+                    eatSound.currentTime = 0;
+                    eatSound.play();
+                }
+
+                if(score >= 25){
+                    winGame();
+                }
+
+            } else if(!isJumping){
+
+                if(soundUnlocked){
+                    trapSound.currentTime = 0;
+                    trapSound.play();
+                }
+
+                lives--;
+                livesEl.textContent = "❤️ " + lives;
+
+                if(lives <= 0){
+                    gameOver = true;
+
+                    if(soundUnlocked){
+                        loseSound.play();
+                    }
+
+                    endText.textContent = "Ну вот, опять работать... 😢";
+                    endScreen.style.display = "flex";
+                }
+            }
+
+            item.remove();
+            items.splice(index,1);
+        }
+
+        if(left < -120){
+            item.remove();
+            items.splice(index,1);
+        }
+    });
+
+    requestAnimationFrame(moveItems);
+}
+
+/* ПОБЕДА */
+function winGame(){
+    gameOver = true;
+
+    music.pause();
+
+    if(soundUnlocked){
+        winSound.play();
+    }
+
+    items.forEach(i=>i.remove());
+    items = [];
+
+    winText.style.display = "block";
+
+    polina.style.left = "50%";
+    polina.style.transform = "translateX(-50%)";
+
+    setInterval(()=>{
+        polina.classList.add("jump");
+        setTimeout(()=>polina.classList.remove("jump"),1200);
+    },1500);
+}
+</script>
+
+</body>
+</html>
